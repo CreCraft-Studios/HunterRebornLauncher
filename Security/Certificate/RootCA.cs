@@ -1,54 +1,83 @@
-﻿using System;
+﻿// Copyright (C) 2026 CreCraft Studios
+//
+// This file is part of Hunter Reborn Launcher.
+//
+// Hunter Reborn Launcher is free software: you can redistribute it
+// and/or modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation, either version 3
+// of the License, or (at your option) any later version.
+//
+// This program is distributed WITHOUT ANY WARRANTY.
+// See the LICENSE file for details.
+using System;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.IO;
+using Microsoft.Web.WebView2.Core;
+using System.Windows.Forms;
 
 namespace CreCraftStudios.HunterReborn.Launcher.Security.Certificate
 {
     internal class RootCA
     {
         private static readonly string subject = "Hunter Reborn CA for theHunter";
-        private static readonly string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Nginx", "ssl", "root.pfx");
+        private static readonly string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Nginx", "ssl", "rootCA.pfx");
+        private static readonly string oldPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Nginx", "ssl", "root.pfx");
 
         public static X509Certificate2 GetOrCreate() {
-            X509Certificate2? cert = Find();
-            if (cert != null) {
-                bool valid = IsValid(cert);
-                bool hasPrivateKey = cert.HasPrivateKey;
-                bool installed = IsInstalled(cert);
-
-                if (NeedToRenew(cert))
-                {
-                    Remove(cert);
-                    cert.Dispose();
-
-                    var newCert= Generate();
-                    Install(newCert);
-                    Save(newCert);
-                    return newCert;
-                }
-
-                if (valid && hasPrivateKey) {
-                    if (!installed)
-                        Install(cert);
-
-                    return cert;
-                }
-
-                Remove(cert);
-                cert.Dispose();
+            if (File.Exists(oldPath)) { 
+                var oldRoot = X509CertificateLoader.LoadPkcs12FromFile(oldPath, string.Empty);
+                MessageBox.Show("An outdated Hunter Reborn root certificate has been detected on your system.\r\n\r\n" +
+                    "Hunter Reborn has updated its certificate management to use the Windows Certificate Store and Windows Encryption API.\r\n\r\n" +
+                    "The previous root certificate is no longer required and must be removed from the trusted certificate store to prevent conflicts with the new security system.\r\n\r\n" +
+                    "Hunter Reborn will now attempt to remove the outdated certificate automatically.\r\n\r\n" +
+                    "Windows will ask you if you want to delete the following certificate, click yes", "Outdated root certificate", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Remove(oldRoot);
+                File.Delete(oldPath);
             }
 
-            var root = Generate();
+            if (File.Exists(path)) {
+                try
+                {
+                    X509Certificate2? existing = Find();
+
+                    if (existing != null)
+                    {
+                        if (IsValid(existing) &&
+                            existing.HasPrivateKey &&
+                            IsCA(existing) &&
+                            !NeedToRenew(existing))
+                        {
+
+                            if (!IsInstalled(existing))
+                                Install(existing);
+
+                            return existing;
+                        }
+
+                        Remove(existing);
+                        existing.Dispose();
+                    }
+                }
+                catch (CryptographicException err) {
+#if RELEASE
+                    MessageBox.Show($"An error has occurred with cryptographic.\n\nMessage: {err.Message}", "Unknown Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+#else
+                    MessageBox.Show($"An error has occurred with cryptographic.\n\nMessage: {err.Message}\nTrace: {err.StackTrace}", "Unknown Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+#endif
+                }
+            }
+
+            X509Certificate2 root = Generate();
             Install(root);
             Save(root);
+
             return root;
         }
 
         private static void Save(X509Certificate2 root)
         {
-            byte[] pfxBytes = root.Export(X509ContentType.Pfx);
-            File.WriteAllBytes(path, pfxBytes);
+            CertificateStorage.Save(root, path);
         }
 
         private static void Install(X509Certificate2 root) {
@@ -56,6 +85,8 @@ namespace CreCraftStudios.HunterReborn.Launcher.Security.Certificate
             store.Open(OpenFlags.ReadWrite);
 
             var existing = store.Certificates.Find(X509FindType.FindByThumbprint, root.Thumbprint, validOnly: false);
+            if (existing.Count < 1)
+                MessageBox.Show("Hunter Reborn is going to attempt to install certificates on your local machine.\n\nThis is needed in order for theHunter classic game to trust the connection from the client to the nginx reverse proxy running on your machine.\n\nThis is only for the local communication between the game and Nginx");
 
             if (existing.Count == 0)
             {
@@ -69,8 +100,7 @@ namespace CreCraftStudios.HunterReborn.Launcher.Security.Certificate
             if (!File.Exists(path))
                 return null;
 
-            var cert = X509CertificateLoader.LoadPkcs12FromFile(path, string.Empty);//new X509Certificate2(path, string.Empty, X509KeyStorageFlags.Exportable);
-            return cert;
+            return CertificateStorage.Load(path);
         }
 
         public static X509Certificate2 Generate() {
@@ -97,7 +127,16 @@ namespace CreCraftStudios.HunterReborn.Launcher.Security.Certificate
 
             request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, critical: false));
 
-            return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(10));
+            return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
+        }
+
+        private static bool IsCA(X509Certificate2 cert) {
+            foreach (X509Extension ext in cert.Extensions) {
+                if (ext is X509BasicConstraintsExtension con)
+                    return con.CertificateAuthority;
+            }
+
+            return false;
         }
 
         private static void Remove(X509Certificate2 root) {

@@ -37,9 +37,10 @@ namespace CreCraftStudios.HunterReborn.Launcher
             }
 
             var root = RootCA.GetOrCreate();
+            var inter = IntermediateCA.GetOrCreate(root);
+            var serverCert = Certificate.Generate(inter);
 
-            var certs = Certificate.Generate(root);
-            Certificate.Write(certs);
+            Certificate.Write(serverCert, inter);
 
             string configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.json");
 

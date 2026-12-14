@@ -78,6 +78,8 @@ namespace CreCraftStudios.HunterReborn.Launcher
 #endif
 
             this.browser.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            this.browser.CoreWebView2.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Dark;
+            this.browser.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
 
             string version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
             string[] vSplit = version.Split('.');
@@ -123,6 +125,21 @@ namespace CreCraftStudios.HunterReborn.Launcher
             this.browser.CoreWebView2.WebResourceRequested += OnWebResourceRequested;
             this.browser.CoreWebView2.NavigationStarting += onNavigating;
             this.browser.CoreWebView2.Navigate(this.LANDING_URL.ToString());
+        }
+
+        private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+        {
+            Uri uri = new Uri(e.Uri);
+            string domain = uri.Host;
+            if (!domain.EndsWith("github.com") && !domain.EndsWith("forms.gle"))
+                return;
+
+            e.Handled = true;
+            Process.Start(new ProcessStartInfo
+            { 
+                FileName = uri.AbsoluteUri,
+                UseShellExecute = true,
+            });
         }
 
         private void InitializeNginx()
@@ -180,12 +197,113 @@ namespace CreCraftStudios.HunterReborn.Launcher
 
             string javascript = """
                    LAUNCHER = (function(){
+                    let hasMapLoaded=false;
+
+                    function selectLodge(e) {
+                        const icon = e.currentTarget;
+                        icon.setAttribute("data-dont-move", "");
+
+                        const currentlySelected = document.querySelector("div.col.hunt-lodge-selected");
+                        if (currentlySelected)
+                            currentlySelected.classList.remove("hunt-lodge-selected");
+
+                        const id = parseInt(icon.dataset.lodge);
+                        document.getElementById(`hunt-lodge-${id}`).parentElement.classList.add("hunt-lodge-selected");
+
+                        HUNT.game.type=0;
+
+                        const reserve = document.querySelector(`button.reserves[data-reserve-id="${icon.dataset.reserve}"]`);
+                        reserve.click();
+                    }
+
+                    function selectTent(e) {
+                        const tent = e.currentTarget;
+                        tent.setAttribute("data-dont-move", "");
+
+                        const currentlySelected = document.querySelector("div.col.hunt-lodge-selected");
+                        if (currentlySelected)
+                            currentlySelected.classList.remove("hunt-lodge-selected");
+
+                        const tent_guid = tent.dataset.guid;
+                        document.getElementById(`hunt-lodge-${tent_guid}`).parentElement.classList.add("hunt-lodge-selected");
+
+                        HUNT.game.type=2;
+                        HUNT.game.guid = tent_guid;
+
+                        const reserve = document.querySelector(`button.reserves[data-reserve-id="${tent.dataset.reserve}"]`);
+                        reserve.click();
+                    }
+
+                    function initMap() {
+                        if (hasMapLoaded)
+                            return;
+
+                        LAUNCHER.map = new WorldMap("map-container");
+
+                        const profile = Profile.get();
+                        const tents = profile.inventory.deployables["tent"] ?? [];
+
+                        HUNT.reserves.forEach(r=>{
+                            const l1 = r.lodges[0];
+                            const l2 = r.lodges[1];
+
+                            const lodge1 = LAUNCHER.map.addIcon("lodge", l1.x, l1.y);
+                            const lodge2 = LAUNCHER.map.addIcon("lodge", l2.x, l2.y);
+
+                            lodge1.dataset.lodge=0;
+                            lodge2.dataset.lodge=1;
+                            lodge1.dataset.reserve=r.id;
+                            lodge2.dataset.reserve=r.id;
+                            lodge1.id = `lodge_${l1.id}`;
+                            lodge2.id = `lodge_${l2.id}`;
+
+                            lodge1.addEventListener("click", selectLodge);
+                            lodge2.addEventListener("click", selectLodge);
+
+                            tents.forEach(tentObj=>{
+                                if (!Object.hasOwn(tentObj.metadata, "reserve") && tentObj.slot!=23)
+                                    return;
+
+                                if (tentObj.metadata.reserve!=r.id)
+                                    return;
+
+                                const tent = LAUNCHER.map.addIcon("tent", (tentObj.position.x / 1000), (tentObj.position.z / 1000));
+                                tent.id=`tent_${tentObj.guid}`;
+                                tent.dataset.reserve=r.id;
+                                tent.dataset.guid = tentObj.guid;
+                                tent.setAttribute("data-tent", "");
+                                tent.setAttribute("data-x", (tentObj.position.x / 1000));
+                                tent.setAttribute("data-y", (tentObj.position.z / 1000));
+                                tent.addEventListener("click", selectTent);
+                            });
+
+                            Object.entries(profile.inventory.deployables).forEach(([name, items]) =>{
+                                if (name==="tent")
+                                    return;
+
+                                items.forEach(item =>{
+                                    if (!Object.hasOwn(item.metadata, "reserve") || item.slot!=23)
+                                        return;
+
+                                        if (!Object.hasOwn(item, "position"))
+                                            console.log(item);
+
+                                    LAUNCHER.map.addIcon(name, item.position.x / 1000, item.position.z / 1000);
+                                });
+                            });
+                        });
+
+                        hasMapLoaded=true;
+                    }
 
                     function openHuntMenu() {
                         const selected = document.querySelector(".menu-selected");
                         if (selected.id == "menu-hunt")
                             return;
 
+                        initMap();
+
+                        HUNT.initHunt();
 
                         selected.classList.remove("menu-selected");
                         selected.style.display="none";
@@ -204,10 +322,15 @@ namespace CreCraftStudios.HunterReborn.Launcher
                         if (!isLauncher())
                             return;
 
-                            const json = await chrome.webview.hostObjects.GameSession.CreateSession(HUNT.game.type, HUNT.game.start_time, HUNT.game.location, HUNT.game.reserve);
-
-                            if (json=="")
+                            if (!Profile.get().isLoggedIn())
                                 return;
+
+                            const json = await chrome.webview.hostObjects.GameSession.CreateSession(HUNT.game.type, HUNT.game.start_time, HUNT.game.location, HUNT.game.reserve, HUNT.game.guid);
+
+                            if (json=="") {
+                                alert('There was an error. Please try again later');
+                                return;
+                            }
                      
                             const result = JSON.parse(json);
                             if (!result.success) {
@@ -225,7 +348,8 @@ namespace CreCraftStudios.HunterReborn.Launcher
 
                     return {
                         openHuntMenu,
-                        isLauncher
+                        isLauncher,
+                        map: null
                     };
 
                 })();

@@ -71,12 +71,12 @@ namespace CreCraftStudios.HunterReborn.Launcher
                 {
                     if ((int)j["game_version"] > 2026081804)
                     {
-                        MessageBox.Show("Oh No!\nIt appears you're using a newer version that what Hunter Reborn currently supports.\nPlease read the setup guide on how to download the required version from steam", "Version not supported", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show("Oh No!\nIt appears you're using a newer version than what Hunter Reborn currently supports.\nPlease read the setup guide on how to download the required version from steam", "Version not supported", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     }
                     else if ((int)j["game_version"] < 2026081804)
                     {
-                        MessageBox.Show("Oh No!\nIt appears you're using an older version that what Hunter Reborn currently supports.\nPlease read the setup guide on how to download the required version from steam", "Version not supported", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show("Oh No!\nIt appears you're using an older version than what Hunter Reborn currently supports.\nPlease read the setup guide on how to download the required version from steam", "Version not supported", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     }
                 }

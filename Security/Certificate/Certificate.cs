@@ -1,4 +1,14 @@
-﻿
+﻿// Copyright (C) 2026 CreCraft Studios
+//
+// This file is part of Hunter Reborn Launcher.
+//
+// Hunter Reborn Launcher is free software: you can redistribute it
+// and/or modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation, either version 3
+// of the License, or (at your option) any later version.
+//
+// This program is distributed WITHOUT ANY WARRANTY.
+// See the LICENSE file for details.
 using System;
 using System.IO;
 using System.Security.Cryptography;
@@ -33,17 +43,32 @@ namespace CreCraftStudios.HunterReborn.Launcher.Security.Certificate
 
             request.CertificateExtensions.Add(san.Build());
 
-            var cert = request.Create(root, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(2), RandomNumberGenerator.GetBytes(16));
+            request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, critical: false));
+
+            var notBefore = DateTimeOffset.UtcNow.AddMinutes(-5);
+            var notAfter = Utils.MinDateTimeOffset(DateTimeOffset.UtcNow.AddMonths(10), new DateTimeOffset(root.NotAfter.ToUniversalTime()).AddMinutes(-1));
+            var cert = request.Create(root, notBefore, notAfter, RandomNumberGenerator.GetBytes(16));
 
             return cert.CopyWithPrivateKey(key);
         }
 
-        public static void Write(X509Certificate2 cert) {
-            File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Nginx", "ssl", "thehunter.com.crt"), cert.ExportCertificatePem());
+        public static void Write(X509Certificate2 cert, X509Certificate2 inter) {
+            string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Nginx", "ssl");
+
+            Directory.CreateDirectory(dir);
+
+            string certPath = Path.Combine(dir, "thehunter.com.crt");
+            string keyPath = Path.Combine(dir, "thehunter.com.key");
+
+            string certChain = cert.ExportCertificatePem() +
+                Environment.NewLine +
+                inter.ExportCertificatePem();
+
+            File.WriteAllText(certPath, certChain);
 
             using RSA key = cert.GetRSAPrivateKey() ?? throw new InvalidOperationException("Certificate has no RSA private key");
 
-            File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Nginx", "ssl", "thehunter.com.key"), key.ExportPkcs8PrivateKeyPem());
+            File.WriteAllText(keyPath, key.ExportPkcs8PrivateKeyPem());
         }
     }
 }

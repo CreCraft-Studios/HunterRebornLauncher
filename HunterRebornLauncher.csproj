@@ -12,7 +12,7 @@
     <Authors>CreCraft Studios</Authors>
     <Company>CreCraft Studios</Company>
     <Copyright>(C) Copyright, CreCraft Studios</Copyright>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <AssemblyVersion>$(Version)</AssemblyVersion>
     <FileVersion>$(Version)</FileVersion>
     <NeutralLanguage>en-AU</NeutralLanguage>
@@ -23,9 +23,13 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="Configs\debug.conf" TargetPath="Nginx/conf/nginx.conf">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
     <None Update="setup.bat">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
@@ -59,7 +63,7 @@
   </ItemGroup>
   
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
-	<None Update="Configs/debug.conf">
+	<None Update="Configs\debug.conf">
 		<TargetPath>Nginx/conf/nginx.conf</TargetPath>
 		<CopyToOutputDirectory>Always</CopyToOutputDirectory>
 	</None>
